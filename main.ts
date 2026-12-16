@@ -45,12 +45,17 @@ if (process.argv.includes("--serve")) {
 } else {
   // Default: write the playable game and screenshots to out/ and exit,
   // so automated graders can run the entrypoint to completion.
-  const out = join(here, "out");
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "index.html"), html);
-  for (const shot of ["1-play.png", "2-cars.png", "3-ranks.png"]) {
-    const src = join(here, "screenshots", shot);
-    if (existsSync(src)) copyFileSync(src, join(out, shot));
+  for (const out of [join(here, "out"), "/output"]) {
+    try {
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, "index.html"), html);
+      for (const shot of ["1-play.png", "2-cars.png", "3-ranks.png"]) {
+        const src = join(here, "screenshots", shot);
+        if (existsSync(src)) copyFileSync(src, join(out, shot));
+      }
+      console.log(`MIDNIGHT DINER wrote ${out}/index.html + screenshots`);
+    } catch (err) {
+      console.log(`MIDNIGHT DINER could not write ${out}: ${err}`);
+    }
   }
-  console.log("MIDNIGHT DINER wrote out/index.html + screenshots");
 }
