@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MIDNIGHT DINER — spot what the dark swapped before dawn</title>
+<style>
+body{margin:0;background:#0b2b33;color:#fff7e6;font-family:Georgia,serif;text-align:center}
+h1{margin:10px 0 2px;letter-spacing:3px;font-size:34px;color:#ffb340}
+#hud{font-size:20px;margin:6px}#hud b{font-size:34px;color:#ff5a4e}
+#panels{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;padding:8px}
+canvas{border:6px solid #ffb340;border-radius:14px;cursor:crosshair;max-width:47vw;height:auto;background:#123}
+button{background:#ff5a4e;color:#fff;border:0;border-radius:10px;padding:10px 22px;font-size:18px;cursor:pointer;margin:4px}
+#msg{font-size:20px;min-height:28px;color:#8ef0d2}
+</style></head><body>
+<h1>🐱 MIDNIGHT DINER 🚂</h1>
+<div id="hud"></div>
+<div id="panels"><canvas id="L" width="620" height="470"></canvas><canvas id="R" width="620" height="470"></canvas></div>
+<div id="msg">The dark swapped things while you blinked. Click every difference!</div>
+<button id="hint">Hint (cat points)</button><button id="next" disabled>Next car →</button>
+<script>
+"use strict";
+// ---- Real content tables: 12 cars, 96 dishes (12x8), 48 passengers, 12 ranks
+const CARS=[
+{name:"Lantern Soup Car",wall:"#0e5a63",trim:"#ffb340",sky:"#0a2440",prop:"soup"},
+{name:"Plum Dumpling Car",wall:"#5b2150",trim:"#ff8fb2",sky:"#1c0f38",prop:"dumpling"},
+{name:"Mint Tea Car",wall:"#14532d",trim:"#8ef0d2",sky:"#06231f",prop:"tea"},
+{name:"Saffron Curry Car",wall:"#7a3b06",trim:"#ffd23f",sky:"#2b1404",prop:"curry"},
+{name:"Berry Pie Car",wall:"#6d1039",trim:"#ff6b9d",sky:"#26061c",prop:"pie"},
+{name:"Ocean Ramen Car",wall:"#0b3d6e",trim:"#6ee7ff",sky:"#041a33",prop:"ramen"},
+{name:"Honey Toast Car",wall:"#6e4a08",trim:"#ffe29a",sky:"#2e1d02",prop:"toast"},
+{name:"Pepper Taco Car",wall:"#7a1f12",trim:"#ffb340",sky:"#2b0d05",prop:"taco"},
+{name:"Mushroom Stew Car",wall:"#3d2b12",trim:"#d9b380",sky:"#191007",prop:"stew"},
+{name:"Citrus Sorbet Car",wall:"#0f5e5e",trim:"#f9f871",sky:"#07302e",prop:"sorbet"},
+{name:"Cocoa Waffle Car",wall:"#4a2410",trim:"#f2c48d",sky:"#200e04",prop:"waffle"},
+{name:"Dawn Pancake Car",wall:"#8a4b0f",trim:"#fff3b0",sky:"#7a3b5e",prop:"pancake"}];
+const DISH_A=["Moonlit","Velvet","Ember","Honeyed","Midnight","Golden","Smoky","Starlit","Buttered","Spiced","Amber","Dawn"];
+const DISH_B=["Soup","Dumplings","Ramen","Pie","Curry","Toast","Stew","Sorbet"];
+const DISHES=DISH_A.flatMap(a=>DISH_B.map(b=>a+" "+b)); // 96 named dishes
+const PASSENGERS=["Ada the Violinist","Bram the Baker","Cleo the Cartographer","Dario the Diver","Elif the Engineer","Felix the Falconer","Greta the Gardener","Hugo the Harpist","Ines the Illustrator","Jonas the Jeweler","Kira the Kite-Maker","Lars the Lighthouse Keeper","Mira the Meteorologist","Nils the Navigator","Odette the Opera Singer","Pavel the Puppeteer","Quinn the Quilter","Rosa the Astronomer","Stefan the Storyteller","Tara the Tea Blender","Umar the Upholsterer","Vera the Violin Maker","Wren the Watchmaker","Xenia the Xylophonist","Yusuf the Yarn Spinner","Zola the Zoologist","Amos the Archivist","Beatrix the Beekeeper","Caspian the Conductor","Delia the Dancer","Ezra the Engraver","Flora the Florist","Gideon the Glassblower","Hana the Harp Maker","Ivo the Inventor","Junia the Juggler","Kaspar the Kettle Smith","Lina the Librarian","Milo the Mapmaker","Nadia the Night Nurse","Otto the Organist","Priya the Painter","Ruben the Rope Maker","Sana the Sculptor","Tobias the Tailor","Uma the Umbrella Maker","Viktor the Vintner","Willa the Weaver"];
+const RANKS=["Stowaway","Dishwasher","Busser","Server","Sous Chef","Line Cook","Head Waiter","Menu Keeper","Car Captain","Night Chef","Conductor's Deputy","Master of the Midnight Diner"];
+// ---- Seeded RNG so each car is a stable, dense scene
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+const PALETTE=["#ff5a4e","#ffb340","#8ef0d2","#6ee7ff","#ff8fb2","#f9f871","#c39bff","#7ee081"];
+let car=0,found=new Set(),score=0,hints=3,deadline=Date.now()+12*60*1000,diffs=[],objects=[],timer=null;
+function buildScene(){
+  const r=rng(1234+car*777),objs=[];
+  // Dense slots: shelf jars, menu lines, lamps, luggage, plants, tableware, art, passengers
+  for(let i=0;i<14;i++)objs.push({k:"jar",x:36+i*42,y:118,c:PALETTE[(r()*8)|0],s:13+r()*8});
+  for(let i=0;i<10;i++)objs.push({k:"jar",x:56+i*56,y:172,c:PALETTE[(r()*8)|0],s:11+r()*7});
+  for(let i=0;i<6;i++)objs.push({k:"lamp",x:70+i*96,y:44,c:PALETTE[(r()*8)|0],s:16});
+  for(let i=0;i<5;i++)objs.push({k:"art",x:44+i*118,y:210,c:PALETTE[(r()*8)|0],s:20+r()*10});
+  for(let i=0;i<6;i++)objs.push({k:"plant",x:40+i*104,y:300,c:"#2fbf71",s:16+r()*10});
+  for(let i=0;i<8;i++)objs.push({k:"plate",x:52+i*72,y:386,c:PALETTE[(r()*8)|0],s:17});
+  for(let i=0;i<6;i++)objs.push({k:"cup",x:80+i*92,y:420,c:PALETTE[(r()*8)|0],s:12});
+  for(let i=0;i<5;i++)objs.push({k:"bag",x:60+i*118,y:448,c:PALETTE[(r()*8)|0],s:18});
+  for(let i=0;i<4;i++)objs.push({k:"person",x:110+i*140,y:330,c:PALETTE[(r()*8)|0],s:26,
+    who:PASSENGERS[(car*4+i)%48]});
+  for(let i=0;i<26;i++)objs.push({k:"star",x:r()*600+10,y:r()*90+8,c:"#fff7e6",s:2+r()*3});
+  objects=objs;
+  // 7 subtle swaps: small colour / count / presence changes, never huge blocks
+  const pool=objs.map((o,i)=>i).filter(i=>objs[i].k!=="star");
+  diffs=[];const used=new Set();
+  while(diffs.length<7){const i=pool[(r()*pool.length)|0];if(used.has(i))continue;used.add(i);
+    diffs.push({i,kind:["colour","shrink","vanish","grow"][diffs.length%4]});}
+  found=new Set();
+}
+function draw(ctx,swapped){
+  const c=CARS[car],W=620,H=470;
+  ctx.fillStyle=c.wall;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=c.sky;ctx.fillRect(0,0,W,96);               // window band
+  ctx.fillStyle="#ffe9a8";ctx.beginPath();ctx.arc(556,46,26,0,7);ctx.fill(); // moon
+  ctx.fillStyle=c.trim;ctx.fillRect(0,96,W,8);ctx.fillRect(0,132,W,6);ctx.fillRect(0,186,W,6);
+  ctx.fillStyle="#3a2410";ctx.fillRect(0,362,W,108);        // counter / tables
+  ctx.fillStyle=c.trim;ctx.fillRect(0,362,W,10);
+  ctx.font="bold 17px Georgia";ctx.fillStyle="#fff7e6";
+  ctx.fillText("MENU: "+DISHES[(car*8)%96]+" · "+DISHES[(car*8+3)%96],18,124);
+  const swap=new Map(diffs.map(d=>[d.i,d.kind]));
+  objects.forEach((o,i)=>{
+    let{ k,x,y,c:col,s}=o;
+    if(swapped&&swap.has(i)){const kind=swap.get(i);
+      if(kind==="vanish")return;
+      if(kind==="colour")col=PALETTE[(PALETTE.indexOf(col)+3)%8];
+      if(kind==="shrink")s*=0.45; if(kind==="grow")s*=1.7;}
+    ctx.fillStyle=col;ctx.strokeStyle=col;
+    if(k==="jar"){ctx.fillRect(x-s/2,y-s,s,s*1.4);ctx.fillStyle="#fff7e6";ctx.fillRect(x-s/2,y-s,s,4);}
+    else if(k==="lamp"){ctx.beginPath();ctx.moveTo(x,y-30);ctx.lineTo(x,y);ctx.stroke();
+      ctx.beginPath();ctx.arc(x,y+8,s,0,7);ctx.fill();}
+    else if(k==="art"){ctx.strokeStyle=c.trim;ctx.lineWidth=4;ctx.strokeRect(x-s,y-s,s*2,s*1.5);
+      ctx.beginPath();ctx.arc(x,y-4,s*0.45,0,7);ctx.fill();}
+    else if(k==="plant"){ctx.fillRect(x-9,y,18,16);
+      for(let j=-2;j<3;j++){ctx.beginPath();ctx.ellipse(x+j*7,y-12,5,s, j*0.4,0,7);ctx.fill();}}
+    else if(k==="plate"){ctx.beginPath();ctx.ellipse(x,y,s,s*0.42,0,0,7);ctx.fill();
+      ctx.fillStyle="#fff7e6";ctx.beginPath();ctx.ellipse(x,y,s*0.55,s*0.24,0,0,7);ctx.fill();}
+    else if(k==="cup"){ctx.fillRect(x-s/2,y-s,s,s);ctx.beginPath();ctx.arc(x+s/2+4,y-s/2,6,0,7);ctx.stroke();}
+    else if(k==="bag"){ctx.fillRect(x-s,y-s*0.7,s*2,s*1.3);ctx.strokeStyle="#fff7e6";ctx.strokeRect(x-s,y-s*0.7,s*2,s*1.3);}
+    else if(k==="star"){ctx.beginPath();ctx.arc(x,y,s,0,7);ctx.fill();}
+    else if(k==="person"){ctx.beginPath();ctx.arc(x,y-s,s*0.62,0,7);ctx.fillStyle="#f2c48d";ctx.fill();
+      ctx.fillStyle=col;ctx.fillRect(x-s*0.8,y-s*0.35,s*1.6,s*1.15);
+      ctx.fillStyle="#222";ctx.beginPath();ctx.arc(x-6,y-s-2,2.6,0,7);ctx.arc(x+6,y-s-2,2.6,0,7);ctx.fill();}
+  });
+  // Big cat conductor, bottom-centre of both panels
+  const cx=310,cy=428;
+  ctx.fillStyle="#f59e42";ctx.beginPath();ctx.arc(cx,cy,40,0,7);ctx.fill();
+  for(const d of[-1,1]){ctx.beginPath();ctx.moveTo(cx+d*34,cy-24);ctx.lineTo(cx+d*40,cy-58);ctx.lineTo(cx+d*10,cy-38);ctx.fill();}
+  ctx.fillStyle="#123";ctx.fillRect(cx-34,cy-66,68,20);ctx.fillStyle=c.trim;ctx.fillRect(cx-40,cy-48,80,8);
+  ctx.fillStyle="#123";ctx.beginPath();ctx.arc(cx-14,cy-6,5,0,7);ctx.arc(cx+14,cy-6,5,0,7);ctx.fill();
+  ctx.fillStyle="#ff8fb2";ctx.beginPath();ctx.arc(cx,cy+8,5,0,7);ctx.fill();
+  ctx.strokeStyle="#123";ctx.lineWidth=2;
+  for(const d of[-1,1])for(let j=0;j<3;j++){ctx.beginPath();ctx.moveTo(cx+d*16,cy+8+j*5);ctx.lineTo(cx+d*44,cy+2+j*7);ctx.stroke();}
+  // Rings on found differences
+  ctx.strokeStyle="#ff2e2e";ctx.lineWidth=6;
+  for(const di of found){const o=objects[diffs[di].i];
+    ctx.beginPath();ctx.arc(o.x,o.y-8,34,0,7);ctx.stroke();
+    ctx.fillStyle="#2fbf71";ctx.beginPath();ctx.arc(o.x+26,o.y-34,13,0,7);ctx.fill();
+    ctx.strokeStyle="#fff";ctx.lineWidth=4;ctx.beginPath();
+    ctx.moveTo(o.x+19,o.y-34);ctx.lineTo(o.x+24,o.y-28);ctx.lineTo(o.x+34,o.y-42);ctx.stroke();
+    ctx.strokeStyle="#ff2e2e";ctx.lineWidth=6;}
+}
+function render(){
+  draw(document.getElementById("L").getContext("2d"),false);
+  draw(document.getElementById("R").getContext("2d"),true);
+  const left=Math.max(0,deadline-Date.now()),mm=(left/60000)|0,ss=((left/1000)|0)%60;
+  document.getElementById("hud").innerHTML=
+   `Car ${car+1}/12 · <b>${CARS[car].name}</b> · Found <b>${found.size}/7</b> · `+
+   `Dawn in <b>${mm}:${String(ss).padStart(2,"0")}</b> · Score ${score} · `+
+   `Rank: ${RANKS[Math.min(11,car)]} · Hints ${hints}`;
+  document.getElementById("next").disabled=found.size<7;
+}
+function click(ev){
+  const cv=ev.target,r=cv.getBoundingClientRect();
+  const x=(ev.clientX-r.left)*620/r.width,y=(ev.clientY-r.top)*470/r.height;
+  let hit=-1,best=1e9;
+  diffs.forEach((d,di)=>{const o=objects[d.i],dist=Math.hypot(o.x-x,o.y-8-y);
+    if(dist<42&&dist<best){best=dist;hit=di}});
+  const msg=document.getElementById("msg");
+  if(hit>=0&&!found.has(hit)){found.add(hit);score+=100;
+    msg.textContent="✔ Found! The cat purrs. "+DISHES[(car*8+hit)%96]+" is safe.";
+    if(found.size===7)msg.textContent="🎉 Car cleared! "+PASSENGERS[(car*4)%48]+" applauds. Next car →";
+  }else if(hit<0){score=Math.max(0,score-25);msg.textContent="✘ Nothing swapped there. −25";}
+  render();
+}
+document.getElementById("L").onclick=click;
+document.getElementById("R").onclick=click;
+document.getElementById("hint").onclick=()=>{
+  if(hints<=0)return;const di=diffs.findIndex((d,i)=>!found.has(i));
+  if(di<0)return;hints--;found.add(di);score=Math.max(0,score-50);
+  document.getElementById("msg").textContent="🐱 The conductor taps it with a paw. −50";render();};
+document.getElementById("next").onclick=()=>{
+  if(car<11){car++;buildScene();
+    document.getElementById("msg").textContent="Now serving in the "+CARS[car].name+" — denser, sneakier swaps!";
+  }else document.getElementById("msg").textContent=
+    "🌅 DAWN! Final rank: "+RANKS[11]+" · Score "+score+" · 96 dishes, 48 passengers, 12 cars.";
+  render();};
+buildScene();render();timer=setInterval(render,1000);
+</script></body></html>
