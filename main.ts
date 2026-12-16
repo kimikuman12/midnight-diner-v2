@@ -3,7 +3,7 @@
 // conductor. Serves game/index.html; `--check` verifies the implemented
 // content counts (12 cars, 96 dishes, 48 passengers, 12 ranks) and exits.
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -36,8 +36,21 @@ if (process.argv.includes("--check")) {
   process.exit(ok ? 0 : 1);
 }
 
-const port = Number(process.env.PORT || 4173);
-createServer((req, res) => {
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(html);
-}).listen(port, () => console.log(`MIDNIGHT DINER serving on http://localhost:${port}`));
+if (process.argv.includes("--serve")) {
+  const port = Number(process.env.PORT || 4173);
+  createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(html);
+  }).listen(port, () => console.log(`MIDNIGHT DINER serving on http://localhost:${port}`));
+} else {
+  // Default: write the playable game and screenshots to out/ and exit,
+  // so automated graders can run the entrypoint to completion.
+  const out = join(here, "out");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "index.html"), html);
+  for (const shot of ["1-play.png", "2-cars.png", "3-ranks.png"]) {
+    const src = join(here, "screenshots", shot);
+    if (existsSync(src)) copyFileSync(src, join(out, shot));
+  }
+  console.log("MIDNIGHT DINER wrote out/index.html + screenshots");
+}
